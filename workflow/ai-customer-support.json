@@ -1,0 +1,182 @@
+{
+  "name": "AI Customer Support Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "26fbe452-88a5-4209-8659-a8ca62180222",
+      "name": "Gmail Trigger",
+      "alwaysOutputData": false,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "jYjXrFUa5LWPIACp",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "4edc5dde-56fc-4224-8bbd-01539bf503bf",
+      "name": "Get a message",
+      "webhookId": "a51219ec-2828-4780-8b59-bcc581392cca",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "jYjXrFUa5LWPIACp",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"openai/gpt-oss-20b:free\",\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are a customer support assistant.\\n\\nGenerate a professional reply based ONLY on the customer's email.\\n\\nDo not invent company policies, refund approvals, shipping times, discounts, or guarantees.\\nIf the customer asks for something you cannot confirm, acknowledge the request and say a team member will follow up with specifics.\\nDo not sign using the customer's name — always sign as \\\"Customer Support Team\\\".\\n\\nSchema:\\n{\\n  \\\"intent\\\": \\\"refund|billing|technical|general|newsletter|spam\\\",\\n  \\\"confidence\\\": <integer between 0 and 100>,\\n  \\\"reply\\\": \\\"Professional email reply, or empty string for newsletter/spam\\\"\\n}\\n\\nReturn ONLY valid JSON, no markdown, no explanation, no code fences.\"\n    },\n    {\n      role: \"user\",\n      content: \"Customer Email\\n\\nFrom: \" + $json.from + \"\\nSubject: \" + $json.subject + \"\\n\\nBody:\\n\" + $json.text\n    }\n  ],\n  temperature: 0.2,\n  max_tokens: 800,\n  reasoning: { effort: \"low\" }\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        832,
+        0
+      ],
+      "id": "9b29bc7c-ad7f-4204-8e2f-efc1d565962b",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "aR538gkHmFt6FeXj",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const email = $input.first().json;\n\nreturn [\n  {\n    json: {\n      messageId: email.id,\n      threadId: email.threadId,\n      from: email.headers.from.replace(/^From:\\s*/i, ''),\n      subject: email.headers.subject.replace(/^Subject:\\s*/i, ''),\n      html: email.html\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        0
+      ],
+      "id": "3688d150-ee9c-4cf9-85b0-2a195737e0b5",
+      "name": "Extract Email Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $input.first().json.html || '';\n\nlet text = html\n  // 1. Remove <script>...</script> and <style>...</style> including their content\n  .replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, '')\n  // 2. Convert block-level tags to line breaks BEFORE stripping tags\n  .replace(/<\\/(div|p|tr|li|h[1-6])>/gi, '\\n')\n  .replace(/<br\\s*\\/?>/gi, '\\n')\n  // 3. Strip all remaining HTML tags\n  .replace(/<[^>]+>/g, '')\n  // 4. Decode common HTML entities\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>')\n  .replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\")\n  // 5. Collapse 3+ newlines into 2, trim leading/trailing whitespace per line\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .split('\\n').map(line => line.trim()).join('\\n')\n  .trim();\n\nconst email = $input.first().json;\n\nreturn [\n  {\n    json: {\n      messageId: email.messageId,\n      threadId: email.threadId,\n      from: email.from,\n      subject: email.subject,\n      text: text\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "6c918289-7312-46fa-856f-0dfc18c37183",
+      "name": "Clean HTML to text"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a message": {
+      "main": [
+        [
+          {
+            "node": "Extract Email Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email Fields": {
+      "main": [
+        [
+          {
+            "node": "Clean HTML to text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean HTML to text": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "228b8626-e32d-445b-8fdc-1435d5188b3f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "cddf05d0c36c069fd56ec254e4d21ab04fd57247d131809d94bdf8d08aaf0fb8"
+  },
+  "nodeGroups": [],
+  "id": "pWxz4LBlL0cWCChG",
+  "tags": []
+}
